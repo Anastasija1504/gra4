@@ -452,11 +452,15 @@ let typing=null,typeTimer=null;
 const lineEl=$('line'),skipBtn=$('skipTyping');
 function cancelTyping(){clearTimeout(typeTimer);typeTimer=null;typing=null;dialog.classList.remove('typing');skipBtn.hidden=true;choices.hidden=false;sound.stopVoice();}
 function fullLine(){if(!typing)return;const t=typing;cancelTyping();lineEl.textContent=t.full;lineEl.removeAttribute('aria-label');$('dialogHint').textContent='↑ ↓ · вибір　 Enter · підтвердити';renderOpts();}
-function typeLine(line,id){const full=String(line);lineEl.textContent='';lineEl.setAttribute('aria-label',full);const ghost=document.createElement('span');ghost.className='line-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=full;const ink=document.createElement('span');ink.className='line-ink';ink.setAttribute('aria-hidden','true');lineEl.append(ghost,ink);typing={full,chars:Array.from(full),index:0,ink,id,voiced:0};dialog.classList.add('typing');choices.hidden=true;skipBtn.hidden=false;$('dialogHint').textContent='Enter · показати всю репліку';
+function typeLine(line,id){const full=String(line);lineEl.textContent='';lineEl.setAttribute('aria-label',full);const ghost=document.createElement('span');ghost.className='line-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=full;const ink=document.createElement('span');ink.className='line-ink';ink.setAttribute('aria-hidden','true');lineEl.append(ghost,ink);typing={full,chars:Array.from(full),index:0,ink,id,voiced:0};dialog.classList.add('typing');choices.hidden=true;skipBtn.hidden=false;$('dialogHint').textContent='Enter або подвійний клік · показати всю репліку';
  function tick(){if(!typing)return;const t=typing;let next=t.chars[t.index++];if(next===undefined){fullLine();return}t.ink.textContent+=next;if(/\p{L}/u.test(next)){t.voiced++;if(t.voiced%5===1)sound.syllable(t.id,next,t.voiced)}if(t.index>=t.chars.length){fullLine();return}typeTimer=setTimeout(tick,/[.!?]/.test(next)?145:/[,;:]/.test(next)?65:next==='\n'?90:22);}
  typeTimer=setTimeout(tick,55);
 }
 skipBtn.addEventListener('click',()=>{if(touch)fullLine()});
+dialog.addEventListener('dblclick',e=>{
+ if(!typing||e.button!==0||e.target.closest('button,a,input,select,textarea,label,[role="button"]'))return;
+ e.preventDefault();fullLine();
+});
 function setDialog(name,role,line,opts,portrait=null){stopWalking();cancelTyping();state.keys.clear();state.active={name,role,line,opts,portrait};state.sel=0;state.opts=opts;dialog.hidden=false;editor.hidden=true;editor.innerHTML='';document.body.classList.add('dialog-open');$('dialogHint').textContent='↑ ↓ · вибір　 Enter · підтвердити';$('speaker').textContent=name;$('role').textContent=role;lineEl.removeAttribute('aria-label');lineEl.textContent=line;drawPortrait(portrait);renderOpts();dialog.scrollTop=0;prompt.textContent='';
  const n=npcs.find(n=>n.name===name);if(!onboarding&&!state.draft&&line&&n){typeLine(line,n.id);}
 }
