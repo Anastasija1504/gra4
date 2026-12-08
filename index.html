@@ -441,7 +441,7 @@ const sound=(()=>{
  sync();return {start,play,toggle,syllable,stopVoice};
 })();
 
-const labels=['6 фахівців · 6 карток','3 професійні мініігри','Кар’єрний компас: 6 професій','Місію завершено'];
+const labels=['6 фахівців · 6 карток','3 професійні мініігри','Компас інтересів: 3 вибори','Місію завершено'];
 function advance(stage){if(stage<=state.stage)return;state.stageTimes.push({stage:state.stage,seconds:Math.round((Date.now()-state.stageStarted)/1000)});state.stageStarted=Date.now();state.stage=stage;sound.play('stage');if(stage===4)state.ended=Date.now();sendResearchEvent(stage===4?'completed':'stage_completed')}
 function calcStage(){if(state.stage===1&&state.learned.size===6&&state.myths.size===6)advance(2)}
 function sourceOptions(keys,back){const list=[...new Set(keys)];return {label:'Джерела ↗',source:true,action:()=>{setDialog('Джерела','Підтвердження навчального змісту','Офіційні матеріали для цього пояснення.',[...list.map(k=>({label:SRC[k].label+' ↗',action:()=>window.open(SRC[k].url,'_blank','noopener,noreferrer')})),{label:'Назад',action:back}],null)}}}
@@ -506,7 +506,7 @@ function boardDialogue(){
  const index=state.stage2Index;
  const status=state.stage===1?`Рівень 1: ${state.learned.size}/6 розмов, ${state.myths.size}/6 карток. Поспілкуйся з усіма фахівцями.`:
  state.stage===2?`Рівень 2: ${index}/3 мініігри. Наступна кімната — ${miniMissions[miniOrder[index]].title}. Слідуй золотими стрілками.`:
- `Місії завершені. Наступний крок — освітній кіоск у холі.`;
+ state.stage===3?'Місії завершені. Наступний крок — освітній кіоск у холі.':state.postDone94?'Місію завершено.':'Компас інтересів завершено. Йди до рецепції.';
  setDialog('Маршрутний стенд','Твій прогрес',status,[{label:'До центру',action:closeDialog}]);
 }
 function startProfessionalMission(id){
@@ -576,76 +576,32 @@ function openCareerLink(url,kind,c){
  if(c){state.linksOpened.push({profession:c.id,kind,at:new Date().toISOString()});sendResearchEvent('education_link');}
  window.open(url,'_blank','noopener,noreferrer');
 }
+const INTERESTS97=[
+ {q:'Яке завдання ти хотів би або хотіла б спробувати?',options:[
+ ['physical','Допомогти людині знову впевнено рухатися'],['occupational','Придумати, як полегшити щоденну справу'],['speech','Допомогти людині знову спілкуватися'],['prosthetic','Створити або налаштувати допоміжний виріб'],['doctor','Розібратися в медичній ситуації та зібрати команду'],['psychology','Підтримати людину під час складних змін']]},
+ {q:'Що тобі найцікавіше помічати або досліджувати?',options:[
+ ['prosthetic','Як влаштовані матеріали, механізми й пристрої'],['speech','Як люди висловлюють думки й розуміють одне одного'],['psychology','Що допомагає людині справлятися з переживаннями'],['physical','Як працює тіло під час руху'],['doctor','Як різні медичні рішення доповнюють одне одного'],['occupational','Що заважає людині вдома, у школі чи на роботі']]},
+ {q:'Яку зміну в житті людини тобі було б найцікавіше підтримати?',options:[
+ ['occupational','Вона знову самостійно виконує важливі справи'],['doctor','Її команда домовилася про зрозумілий план відновлення'],['physical','Вона почувається впевненіше під час ходьби'],['psychology','Вона знаходить спосіб адаптуватися до змін'],['prosthetic','Її новий виріб зручно працює в повсякденному житті'],['speech','Вона може висловлювати потреби й брати участь у розмовах']]}
+];
+function strongestInterests97(answers){
+ const picked=(answers||[]).filter(Boolean),rank={};
+ for(const id of picked)rank[id]=(rank[id]||0)+1;
+ const max=Math.max(0,...Object.values(rank));
+ return [...new Set(picked)].filter(id=>rank[id]===max);
+}
 function enterEducation96(){
- if(state.stage<3){setDialog('ОСВІТА','Рівень 3','Кіоск відкриється, коли ти познайомишся з фахівцями й завершиш три мініігри.',[{label:'Повернутися до гри',action:closeDialog}]);return;}
- const intro=state.stage===4?'Ти вже склав або склала освітній маршрут. Тут можна ще раз переглянути професії та приклади програм навчання.':'Тут ти дізнаєшся, як навчаються майбутні фахівці з реабілітації.\n\n1. Обери професію зі списку.\n2. Подивися, що робить фахівець, що вивчають студенти та як виглядає реальна освітня програма.\n3. Натисни «Скласти освітній маршрут» і дай відповідь на три запитання. Після цього йди на рецепцію.\n\nЦе знайомство з професією, а не вибір спеціальності на все життя.';
- setDialog('ОСВІТА','Рівень 3 · Що тут робити?',intro,[{label:'Переглянути професії →',action:careerDialogue},{label:'Повернутися до гри',action:closeDialog}]);
+ if(state.stage<3){setDialog('ОСВІТА','Рівень 3','Кіоск відкриється після трьох професійних мініігор.',[{label:'Повернутися до гри',action:closeDialog}]);return;}
+ if(state.stage===4){setDialog('ОСВІТА','Рівень 3 завершено','Щоб заповнити підсумкову анкету або повернутися до завершення, підійди до рецепції.',[{label:'До рецепції →',action:closeDialog}]);return;}
+ setDialog('ОСВІТА','Рівень 3 · Компас інтересів','Ти вже побачив або побачила, як працюють фахівці. Тепер обери, які завдання тобі цікавіші. Тут немає правильних чи неправильних відповідей.\n\nПісля трьох виборів іди до рецепції. Коли заповниш анкету, у «Моєму підсумку» побачиш напрями для знайомства й приклади, де навчаються.',[
+ {label:'Знайти цікаві напрями →',action:()=>{state.interestChoices97=[];interestStep97(0)}},{label:'Повернутися до гри',action:closeDialog}]);
 }
-function careerDialogue(){
- if(state.stage<3){enterEducation96();return;}
- setDialog('ОСВІТА','Обери професію','Відкрий одну з шести карток. У ній можна дізнатися про роботу фахівця, предмети й освітню програму.',[
- ...careers.map(c=>({label:c.title+' · '+c.code,action:()=>careerDetail(c)})),
- {label:'Повернутися до гри',action:closeDialog}]);
-}
-function careerDetail(c){
- state.explored94=state.explored94||new Set();state.explored94.add(c.id);
- const present=()=>setDialog(c.title,c.code+' · Що це за професія?',
-  `${c.description}\n\nЩо може бути цікавим: ${c.interest}.\n\nОдин із можливих маршрутів: ${c.first} → ${c.second}.\n\nЦе приклад, а не гарантія вступу: перелік ЗВО й правила змінюються.`,
-  [
-   {label:'🔎 Один день фахівця',action:()=>careerExplore(c,'work')},
-   {label:'📚 Що вивчатимеш?',action:()=>careerExplore(c,'study')},
-   {label:'🏛️ Справжня програма ЗВО ↗',action:()=>openCareerLink(c.programUrl,'university',c)},
-   {label:'🎓 Пояснення спеціальності · Освіта.UA ↗',action:()=>openCareerLink(c.id==='physical'||c.id==='occupational'?'https://osvita.ua/consultations/spec-bach/63064/':'https://vstup.osvita.ua/','osvita',c)},
-   ...(state.stage===3?[{label:'Скласти освітній маршрут · 3 запитання',action:()=>{state.careerStep=0;careerQuestion(c)}}]:[]),
-   {label:'Інші професії',action:careerDialogue},
-   sourceOptions(c.sources,present)
-  ]);
- present();
-}
-function careerExplore(c,what){
- const isWork=what==='work';
- setDialog(c.title,isWork?'Спробуй уявити робочий день':'Що дає освітня програма',
-  (isWork?c.realWork:c.study)+'\n\n'+(isWork?'Зверни увагу: це опис професійних функцій, а не медичне завдання для школяра.':'Перелік предметів — коротка орієнтація. Детальний навчальний план дивись на сторінці конкретної програми.'),
-  [{label:'Подивитися навчальну програму ↗',action:()=>openCareerLink(c.programUrl,'university',c)},
-   {label:'Повернутися до професії',action:()=>careerDetail(c)}]);
-}
-const routeChoices={
- first:[
-  {id:'bachelor',label:'Бакалаврат із відповідної спеціалізації'},
-  {id:'prior',label:'Спершу інша визначена вища освіта, потім магістратура'},
-  {id:'medicine',label:'Програма «Медицина», згодом післядипломна підготовка'},
-  {id:'direct',label:'Будь-який короткий онлайн-курс без вищої освіти'}
- ],
- second:[
-  {id:'master',label:'Магістратура за відповідною спеціалізацією'},
-  {id:'specialize',label:'Післядипломна підготовка й відповідна лікарська спеціалізація'},
-  {id:'professional',label:'Подальша професійна підготовка відповідно до напряму роботи'},
-  {id:'certificate',label:'Можна працювати без жодної фахової підготовки'}
- ],
- third:[
-  {id:'registry',label:'ЄДЕБО, офіційна програма ЗВО та правила вступу'},
-  {id:'social',label:'Лише коментарі у соцмережах'},
-  {id:'random',label:'Будь-яка неперевірена реклама'}
- ]
-};
-function careerQuestion(c){
- const i=state.careerStep;
- if(i>=3){state.career=c.id;advance(4);setDialog('КАР’ЄРНИЙ КОМПАС','Третій рівень завершено','Підійди до рецепції, щоб пройти підсумкове опитування. Золоті стрілки покажуть шлях.',[{label:'До рецепції →',action:closeDialog}]);return;}
- const promptText=[`Як можна розпочати освітній шлях до професії «${c.title}»?`,
-  `Який подальший етап має значення для цього напряму?`,
-  'Де знайти перевірену інформацію про конкретні освітні програми та вимоги вступу?'][i];
- const items=Object.values(routeChoices)[i];
- const answer=i===0?c.firstKey:i===1?c.nextKey:'registry';
- const retry=()=>careerQuestion(c);
- setDialog('КАР’ЄРНИЙ КОМПАС',`Маршрут ${c.title} · ${i+1}/3`,promptText,
-  [...items.map(o=>({label:o.label,action:()=>{
-   const good=o.id===answer;
-   const explain=i===0?`Для професії «${c.title}» початковий орієнтир: ${c.first}.`:
-    i===1?`Подальший етап: ${c.second}.`:
-    `Перевіряй програми в ЄДЕБО, а зміст навчання та актуальні правила вступу — на сайтах конкретних університетів. Приклад: ${c.programName}.`;
-   const next=()=>{state.careerStep++;careerQuestion(c)};
-   scoreChoice(`career${i+1}`,o.id,good,explain,i===2?['registry']:c.sources,next,retry);
-  }})),{label:'Повернутися до профілю професії',action:()=>careerDetail(c)}]);
+function interestStep97(i){
+ const q=INTERESTS97[i];
+ if(!q){const top=strongestInterests97(state.interestChoices97);state.career=top[0]||'';advance(4);setDialog('КОМПАС ІНТЕРЕСІВ','Третій рівень завершено','Підійди до рецепції, щоб пройти підсумкову анкету. Золоті стрілки покажуть шлях.',[{label:'До рецепції →',action:closeDialog}]);return;}
+ const answer=id=>{state.interestChoices97.push(id);interestStep97(i+1);};
+ setDialog('КОМПАС ІНТЕРЕСІВ',(i+1)+' / '+INTERESTS97.length,q.q,[
+ ...q.options.map(([id,label])=>({label,action:()=>answer(id)})),{label:'Поки не знаю',action:()=>answer('')}]);
 }
 function recordAttempt(id,answer,correct){state.attempts.push({id,answer,correct,seconds:Math.round((Date.now()-state.started)/1000)})}
 function researchSummary(){
@@ -779,7 +735,7 @@ $('registrationForm').addEventListener('submit',e=>{
 function showRules(){
  document.body.classList.add('rules-open');
  const instructions=touch?'Торкнись підлоги або фахівця. Золоті стрілки покажуть маршрут.':'WASD або стрілки — ходити. E — розмовляти. ↑ ↓ — вибір, Enter — відповідь, C — аватар, M — звук. Також можна натискати відповіді мишкою.';
- const line='Твоя місія — дослідити професії реабілітації!\n\n1. Познайомся із шістьма фахівцями та перевір шість тверджень.\n2. Виконай три професійні мініігри.\n3. Відкрий кар’єрний компас: шість професій, реальні освітні програми, посилання на ЗВО й Освіта.UA.\n\n'+instructions+'\n\nПомилятися можна: після відповіді ти отримаєш пояснення. Після короткої обов’язкової реєстрації одразу почнеться гра. Первинне анкетування проводиться окремо. Після третього рівня підійди до рецепції, щоб заповнити підсумкову анкету.';
+ const line='Твоя місія — дослідити професії реабілітації!\n\n1. Познайомся із шістьма фахівцями та перевір шість тверджень.\n2. Виконай три професійні мініігри.\n3. У кіоску «Освіта» відкрий компас інтересів і зроби три вибори. Правильних чи неправильних відповідей тут немає.\n\n'+instructions+'\n\nПомилятися можна: після відповіді ти отримаєш пояснення. Після короткої обов’язкової реєстрації одразу почнеться гра. Первинне анкетування проводиться окремо. Після третього рівня підійди до рецепції, щоб заповнити підсумкову анкету.';
  setDialog('МІСІЯ: ВІДНОВЛЕННЯ','Версія 9.6 · Правила',line,[{label:'Реєстрація та початок гри →',action:startParticipantRegistration}]);
  $('dialogHint').textContent='Enter · далі';
 }
@@ -801,14 +757,25 @@ function personal96(){
  const a=state.post94;if(!state.postSubmitted96||!a)return;
  const correct=KEY94.map((i,j)=>a['K'+(j+1)]===POST94.find(q=>q.id==='K'+(j+1)).opts[i]);
  const strength=correct.indexOf(true),gap=correct.indexOf(false);
- const own=POST_ROLES96[a.F1],c=careers.find(p=>p.id===(own||state.career));
- const next=c?(own?'Твій вибір: ':'У грі ти дослідив або дослідила напрям: ')+c.title+'. Подивися, чого навчаються на цій програмі.':'Якщо ще не визначився або не визначилася, порівняй напрями в освітньому кіоску.';
+ const own=POST_ROLES96[a.F1],top=strongestInterests97(state.interestChoices97);
+ const ids=[...new Set([own,...top].filter(Boolean))];
+ const matches=ids.map(id=>careers.find(c=>c.id===id)).filter(Boolean);
+ const next=matches.length?(own?'У фінальній анкеті тебе зацікавив напрям «'+matches[0].title+'». ':'')+
+ (top.length?'За виборами в компасі можна придивитися до таких напрямів: '+top.map(id=>careers.find(c=>c.id===id)?.title).filter(Boolean).join(', ')+'. ':'')+
+ 'Відкрий картку, щоб побачити приклад навчання. Це ідеї для знайомства, не оцінка здібностей.':'Ти можеш познайомитися з будь-яким із шести напрямів. Не обов’язково визначатися зараз.';
  const lines=['ЩО ВЖЕ ВИХОДИТЬ\n'+(strength<0?'Ти пройшов або пройшла всі три рівні й спробував або спробувала себе в різних ролях.':POST_FEEDBACK96[strength][0]),
  'ЩО ВАРТО УТОЧНИТИ\n'+(gap<0?'У завданнях на знання не було помилок. Спробуй пояснити, як фізичний терапевт та ерготерапевт можуть допомагати одній людині.':POST_FEEDBACK96[gap][1]),
  'КУДИ ДАЛІ\n'+next];
  setDialog('МІЙ ПІДСУМОК','Що я зрозумів або зрозуміла',lines.join('\n\n'),[
- ...(c?[{label:'Відкрити приклад освітньої програми ↗',action:()=>window.open(c.programUrl,'_blank','noopener,noreferrer')}]:[{label:'Переглянути професії',action:enterEducation96}]),
+ ...matches.map(c=>({label:'Як навчаються: '+c.title,action:()=>showStudy97(c)})),
+ ...(!matches.length?[{label:'Переглянути напрями',action:()=>setDialog('КУДИ ДАЛІ','Шість напрямів','Обери картку для знайомства.',[...careers.map(c=>({label:c.title,action:()=>showStudy97(c)})),{label:'До підсумку',action:personal96}])}]:[]),
  {label:'До завершення',action:showReceptionEnd}]);
+}
+function showStudy97(c){
+ if(!state.postSubmitted96||!state.post94)return;
+ setDialog(c.title,'Приклад освітнього маршруту',c.description+'\n\nЩо вивчають: '+c.study+'\n\nПриклад шляху: '+c.first+' → '+c.second+'.\n\nВимоги залежать від року, програми і закладу. Перевір їх на сайті закладу або в ЄДЕБО.',[
+ ...(c.programUrl?[{label:'Приклад програми на сайті закладу ↗',action:()=>window.open(c.programUrl,'_blank','noopener,noreferrer')}]:[]),
+ {label:'ЄДЕБО: пошук закладу ↗',action:()=>window.open(SRC.registry.url,'_blank','noopener,noreferrer')},{label:'До підсумку',action:personal96}]);
 }
 function finish(){
  if(state.postDone94){showReceptionEnd();return;}
