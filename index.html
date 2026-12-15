@@ -615,16 +615,53 @@ function researchSummary(){
  const now=state.ended||Date.now();
  return {version:'9.6',surveySchema:'RQ_POST_15_v2',gameSession:state.sessionId,elapsedSeconds:Math.max(0,Math.round((now-state.started)/1000)),completed:state.stage===4,stage:state.stage,stages:state.stageTimes,firstTryCorrect:state.firstCorrect,wrongAttempts:state.wrong,answers:state.answers,attempts:state.attempts,visitedProfessionIds:[...state.learned],completedMiniGames:state.stage2Index,careerInterest:state.career,educationLinksOpened:state.linksOpened,postSurvey:state.post94||null,interestRatings:state.interest94||null,studyMode:state.mode94||'research'};
 }
-async function sendResearchEvent(event){
- if(!STATS_ENDPOINT_URL||!state.participant||!state.participant.consent||!state.participant.email){state.deliveryState='not_configured';return;}
- const p=state.participant;
- const body={kind:'game',event,at:new Date().toISOString(),email:p.email,age:p.age,grade:p.grade,studyPlace:p.studyPlace,fromPlace:p.fromPlace,studyTarget:p.studyTarget,consent:true,...researchSummary()};
+const rqPause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function rqJson(url,options={}){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),10000);
  try{
-  // Для Google Apps Script Web App: простий POST без CORS-передзапиту.
-  // Відповідь opaque — це НЕ підтвердження, що рядок збережений; звіряйте Google Sheets.
-  await fetch(STATS_ENDPOINT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify(body),keepalive:true});
-  state.deliveryState='sent_unverified';
- }catch(e){state.deliveryState='network_error';}
+  const response=await fetch(url,{...options,credentials:'omit',signal:controller.signal});
+  if(!response.ok)throw Error('http');
+  return await response.json();
+ }finally{clearTimeout(timer);}
+}
+async function sendResearchEvent(event,receipt){
+ if(!STATS_ENDPOINT_URL||!state.participant?.consent||!state.participant.email)return false;
+ const p=state.participant;
+ const body={kind:'game',event,at:new Date().toISOString(),email:p.email,age:p.age,grade:p.grade,studyPlace:p.studyPlace,fromPlace:p.fromPlace,studyTarget:p.studyTarget,consent:true,...researchSummary(),...(receipt?{receipt}:{})};
+ const headers={'Content-Type':'text/plain;charset=UTF-8'};
+ if(event!=='post_completed'){
+  try{await fetch(STATS_ENDPOINT_URL,{method:'POST',mode:'no-cors',headers,body:JSON.stringify(body),keepalive:true});}catch(_){}
+  return false;
+ }
+ // Підтверджена відповідь сервера означає прийняття в чергу, а не запис у таблицю.
+ for(let i=0;i<3;i++){
+  try{
+   const reply=await rqJson(STATS_ENDPOINT_URL,{method:'POST',headers,body:JSON.stringify(body)});
+   if(reply.ok===true&&reply.detail==='queued')return true;
+   if(reply.detail!=='queue_unavailable')return false;
+  }catch(_){}
+  if(i<2)await rqPause(700*(i+1));
+ }
+ return false;
+}
+async function watchReceptionReceipt(receipt){
+ const url=STATS_ENDPOINT_URL+'?receipt='+encodeURIComponent(receipt);
+ for(let i=0;i<14;i++){
+  if(state.postReceipt!==receipt||state.postDelivery==='saved')return;
+  if(i)await rqPause(5000);
+  try{
+   const reply=await rqJson(url,{cache:'no-store'});
+   if(state.postReceipt===receipt&&reply.ok===true&&reply.detail==='saved'){
+    state.postDelivery='saved';
+    if(state.active&&state.active.name==='МІСІЮ ЗАВЕРШЕНО')showReceptionEnd();
+    return;
+   }
+  }catch(_){}
+ }
+ if(state.postReceipt===receipt&&state.postDelivery==='queued'){
+  state.postDelivery='pending';if(state.active&&state.active.name==='МІСІЮ ЗАВЕРШЕНО')showReceptionEnd();
+ }
 }
 function oldFinish(){
  const c=careers.find(x=>x.id===state.career);
@@ -758,8 +795,13 @@ const POST_FEEDBACK96=[
  ['Знаєш, хто координує мультидисциплінарну реабілітаційну команду.','Роботу мультидисциплінарної реабілітаційної команди координує лікар фізичної та реабілітаційної медицини.']
 ];
 const POST_ROLES96={'Фізичний терапевт':'physical','Ерготерапевт':'occupational','Терапевт мови та мовлення':'speech','Протезист-ортезист':'prosthetic','Лікар фізичної та реабілітаційної медицини':'doctor','Психолог':'psychology'};
-function showReceptionEnd(){setDialog('МІСІЮ ЗАВЕРШЕНО','','Дякуємо за участь!',[
- ...(state.postSubmitted96&&state.post94?[{label:'Мій підсумок',action:personal96}]:[]),{label:'Закрити',action:closeDialog}]);}
+function showReceptionEnd(){
+ const notice={queued:'Анкету прийнято. Чекаємо на підтвердження запису.',pending:'Анкету прийнято, але запис ще не підтверджено. Можна перевірити ще раз.',saved:'Відповіді збережено.'}[state.postDelivery];
+ setDialog('МІСІЮ ЗАВЕРШЕНО','','Дякуємо за участь!'+(notice?'\n\n'+notice:''),[
+ ...(state.postSubmitted96&&state.post94?[{label:'Мій підсумок',action:personal96}]:[]),
+ ...(state.postDelivery==='pending'?[{label:'Перевірити запис',action:submitReception94}]:[]),
+ {label:'Закрити',action:closeDialog}]);
+}
 function personal96(){
  const a=state.post94;if(!state.postSubmitted96||!a)return;
  const correct=KEY94.map((i,j)=>a['K'+(j+1)]===POST94.find(q=>q.id==='K'+(j+1)).opts[i]);
@@ -811,10 +853,16 @@ function question94(){
  setDialog('АНКЕТА',(survey94Index+1)+' / '+POST94.length,q.q,q.opts.map((o,i)=>({label:o,action:()=>{if(q.id==='C1'&&i===1){state.postDone94=true;state.post94=null;showReceptionEnd();return;}next(/^(L[123]|F3)$/.test(q.id)?i+1:o);}})));
 }
 async function submitReception94(){
+ if(state.postDelivery==='sending')return;
+ if(state.postDelivery==='saved'){showReceptionEnd();return;}
+ const receipt=state.postReceipt||(state.postReceipt=crypto.randomUUID());
+ state.postDelivery='sending';
  setDialog('РЕЦЕПЦІЯ','','Надсилаємо відповіді…',[]);
- await sendResearchEvent('post_completed');
- if(state.deliveryState==='sent_unverified'){state.postSubmitted96=true;showReceptionEnd();return;}
- setDialog('РЕЦЕПЦІЯ','','Не вдалося надіслати відповіді. Перевір підключення до інтернету й спробуй ще раз.',[{label:'Надіслати повторно',action:submitReception94}]);
+ if(await sendResearchEvent('post_completed',receipt)){
+  state.postSubmitted96=true;state.postDelivery='queued';showReceptionEnd();void watchReceptionReceipt(receipt);return;
+ }
+ state.postDelivery='retry';
+ setDialog('РЕЦЕПЦІЯ','','Не отримали підтвердження надсилання. Твої відповіді ще тут. Не закривай гру й спробуй надіслати їх повторно.',[{label:'Надіслати повторно',action:submitReception94}]);
 }
 function interest94(i){
  state.interest94=state.interest94||{};
